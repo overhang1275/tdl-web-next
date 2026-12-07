@@ -165,7 +165,7 @@ export default function DashboardPage() {
                       className="block rounded-lg border border-border/70 p-3 text-sm hover:bg-muted/50"
                     >
                       <span className="mono text-[11px] text-muted-foreground">#{job.id}</span>
-                      <p className="font-medium">{job.chat_title ?? job.chat_id}</p>
+                      <p className="font-medium">{job.chat_title ?? job.source_url ?? job.chat_id ?? "gallery-dl"}</p>
                       <p className="line-clamp-2 text-xs text-muted-foreground">
                         {job.error_message ?? "Job fallido"}
                       </p>

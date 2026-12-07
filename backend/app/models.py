@@ -121,6 +121,11 @@ class RuntimeSettings(Base):
 class DownloadJob(Base):
     __tablename__ = "download_jobs"
     __table_args__ = (
+        CheckConstraint(
+            "(source_type = 'telegram' AND chat_id IS NOT NULL AND source_url IS NULL) "
+            "OR (source_type = 'gallery_dl' AND chat_id IS NULL AND source_url IS NOT NULL)",
+            name="ck_download_jobs_source_shape",
+        ),
         Index(
             "uq_download_jobs_active_dedupe",
             "dedupe_key",
@@ -133,7 +138,9 @@ class DownloadJob(Base):
     files: Mapped[list[DownloadFile]] = relationship(cascade="all, delete-orphan")
     rq_job_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     rq_enqueued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    chat_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source_type: Mapped[str] = mapped_column(String(24), default="telegram", nullable=False)
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     chat_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     hashtag: Mapped[str | None] = mapped_column(String(128), nullable=True)
     media_type: Mapped[MediaType] = mapped_column(Enum(MediaType), default=MediaType.all, nullable=False)

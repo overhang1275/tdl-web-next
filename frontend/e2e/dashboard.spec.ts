@@ -163,6 +163,7 @@ async function mockApi(page: Page) {
           downloads_storage_root: "/data",
           operation: { id: null, status: "idle", error: null, source: null, destination: null },
         tdl: { binary: "/usr/local/bin/tdl", namespace: "default" },
+        webhook: { url: "", secret_set: false },
         authentik: {
           issuer: "https://auth.example.com/application/o/tdl-console",
           audience: "tdl-console",

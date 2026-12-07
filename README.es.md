@@ -62,6 +62,7 @@ flowchart LR
 - Configuración editable: carpeta de descargas, timeouts y tamaños de lote. Si cambia la
   carpeta, los archivos se trasladan con verificación SHA-256 y actualización transaccional
   de rutas.
+- Webhook opcional al completar o fallar un job, con firma HMAC-SHA256.
 - Tema claro/oscuro, navegación responsive, foco visible y estados de carga, vacío, error y
   reconexión.
 
@@ -269,6 +270,11 @@ después vacía el origen. Si falla, muestra el error y permite reintentar; las 
 quedan bloqueadas hasta resolverlo. El destino debe estar vacío, tener espacio para una copia
 completa y ser escribible.
 
+También puedes configurar un webhook que recibe un POST JSON al completar o fallar un job;
+el secreto HMAC es opcional. El envío es best-effort, con timeout de 5 segundos y sin reintentos.
+El cuerpo incluye `event`, `job` y `sent_at`; con secreto, `X-TDL-Signature` firma
+`<X-TDL-Timestamp>.<cuerpo>` con SHA-256.
+
 En Docker utiliza una subcarpeta de `DATA_DIR`. Para otro volumen, móntalo con la misma ruta
 en API y worker y declara su raíz en `DOWNLOADS_ALLOWED_ROOTS` (separadas por dos puntos). La
 web no crea montajes del host. En LXC usa una carpeta dedicada escribible por el usuario del
@@ -289,7 +295,7 @@ listas paginadas usan `{"items", "page", "per_page", "total", "page_count"}`.
 | Jobs | `GET/POST /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, `/retry` |
 | Archivos y logs | `GET /jobs/{id}/files`, `/files/{file_id}/content`, `/logs`, `/events` |
 | Consultas | `GET /search`, `GET /dashboard`, `GET /settings` |
-| Configuración | `PUT /settings`, `POST /settings/retry` |
+| Configuración | `PUT /settings`, `POST /settings/retry`, `PUT /settings/webhook`, `POST /settings/webhook/test` |
 | Administración | `POST /admin/reset` |
 
 El login, callback, sesión y logout viven en Next.js/Auth.js (`/api/auth/*`). FastAPI emite
@@ -352,8 +358,8 @@ build, 18 Vitest y 10 Playwright en verde.
 - Un administrador, un proceso de API y un worker RQ con concurrencia 1. No hay multiusuario,
   roles ni cuotas.
 - El polling sustituye a WebSocket/SSE por simplicidad.
-- Solo se editan los cinco ajustes de ejecución; `.env` y la configuración sensible no se
-  tocan desde la web.
+- Se editan los ajustes de descarga/rendimiento y el webhook opcional; el resto de `.env` no se
+  toca desde la web.
 - No se ha certificado conformidad WCAG completa ni se han probado Safari, Firefox y lectores
   de pantalla en todas las combinaciones.
 - Los respaldos del instalador no incluyen las descargas; requiere un respaldo externo.

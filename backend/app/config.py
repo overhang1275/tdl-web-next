@@ -46,6 +46,8 @@ class Settings:
     tdl_binary: str
     tdl_namespace: str
     command_timeout_seconds: int
+    webhook_url: str
+    webhook_secret: str
     authentik_enabled: bool
     authentik_issuer: str
     authentik_audience: str
@@ -92,6 +94,8 @@ class Settings:
             1, int(os.getenv("DOWNLOAD_IDLE_TIMEOUT_SECONDS", "600"))
         )
         self.export_batch_size = max(1, int(os.getenv("EXPORT_BATCH_SIZE", "5000")))
+        self.webhook_url = os.getenv("WEBHOOK_URL", "").strip()
+        self.webhook_secret = os.getenv("WEBHOOK_SECRET", "").strip()
         authentik_enabled = os.getenv("AUTHENTIK_ENABLED", "false").strip().lower()
         if authentik_enabled not in {"true", "false"}:
             raise RuntimeError("AUTHENTIK_ENABLED must be true or false")

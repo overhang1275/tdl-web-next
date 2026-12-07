@@ -10,9 +10,12 @@ from sqlalchemy import select, update
 from app.config import settings
 from app.database import SessionLocal, engine, init_db
 from app.models import DownloadFile, DownloadJob, JobStage, JobStatus
+from app.services.files import job_download_root, scan_tree
 from app.services.filtering import filter_export, find_messages_container
+from app.services.gallery_dl import GalleryDlCancelled, run_gallery_dl_process
 from app.services.jobs import enqueue_job
 from app.services.logs import append_job_log
+from app.services.notifications import notify_job_event
 from app.services.paths import safe_child
 from app.services.tdl import TdlCancelled, TdlError, TdlService
 from app.services.transfers import (
@@ -92,6 +95,8 @@ def mark_terminal(db, job: DownloadJob, status: JobStatus, error: str | None = N
     ), execution_options={"synchronize_session": False})
     db.commit()
     db.refresh(job)
+    if result.rowcount and status in {JobStatus.completed, JobStatus.failed}:
+        notify_job_event(job.id, f"job.{status.value}")
     if (not result.rowcount and status != JobStatus.cancelled and job.cancel_requested
             and job.status == JobStatus.running and job.rq_job_id == owner_token):
         mark_terminal(db, job, JobStatus.cancelled)
@@ -233,8 +238,6 @@ def run_download_job(job_id: int, token: str | None = None) -> None:
         execution_token = job.rq_job_id
         job.started_at = job.started_at or datetime.now(UTC)
         db.commit()
-        tdl = TdlService()
-
         def cancelled():
             # A separate read avoids expiring uncommitted transfer progress.
             with SessionLocal() as control:
@@ -244,6 +247,42 @@ def run_download_job(job_id: int, token: str | None = None) -> None:
 
         if cancelled():
             raise JobCancelled("Job cancelled by user.")
+        if job.source_type == "gallery_dl":
+            job.stage = JobStage.downloading
+            db.commit()
+            started = time.monotonic()
+            previous_bytes = job.download_observed_bytes
+
+            def gallery_progress():
+                nonlocal started, previous_bytes
+                root = job_download_root(job.id, job.download_path)
+                count, total_bytes = scan_tree(root)
+                now = time.monotonic()
+                job.transfer_initialized = True
+                job.download_observed_files = count
+                job.total_downloaded_files = count
+                job.download_observed_bytes = total_bytes
+                job.download_speed_bps = max(0, int((total_bytes - previous_bytes) / max(1, now - started)))
+                previous_bytes = total_bytes
+                started = now
+                db.commit()
+
+            try:
+                run_gallery_dl_process(
+                    job.source_url or "",
+                    job_download_root(job.id, job.download_path),
+                    timeout_seconds=settings.command_timeout_seconds,
+                    should_cancel=cancelled,
+                    on_progress=gallery_progress,
+                )
+            except GalleryDlCancelled as exc:
+                raise JobCancelled(str(exc)) from exc
+            gallery_progress()
+            if mark_terminal(db, job, JobStatus.completed):
+                append_job_log(job.id, f"Descarga gallery-dl completada: {job.total_downloaded_files} archivos")
+            return
+
+        tdl = TdlService()
         if job.transfer_initialized:
             download_batch(db, job, tdl, cancelled)
             return

@@ -56,6 +56,7 @@ def search_jobs(db: Session, q: str, limit: int) -> list[dict]:
             .where(
                 or_(
                     DownloadJob.chat_id.ilike(like),
+                    DownloadJob.source_url.ilike(like),
                     DownloadJob.chat_title.ilike(like),
                     DownloadJob.hashtag.ilike(like),
                     DownloadJob.search_text.ilike(like),
@@ -70,7 +71,7 @@ def search_jobs(db: Session, q: str, limit: int) -> list[dict]:
     return [
         {
             "id": job.id,
-            "title": f"Job #{job.id} · {job.chat_title or job.chat_id}",
+            "title": f"Job #{job.id} · {job.chat_title or job.source_url or job.chat_id or 'gallery-dl'}",
             "subtitle": (
                 f"{job.status.value} · {job.media_type.value} · "
                 f"{job.total_downloaded_files} archivos"
@@ -104,7 +105,7 @@ def search_files(db: Session, q: str, limit: int) -> list[dict]:
                 "id": record.id,
                 "title": record.file_name,
                 "subtitle": (
-                    f"{job.chat_title or job.chat_id} · "
+                    f"{job.chat_title or job.source_url or job.chat_id or 'gallery-dl'} · "
                     f"{human_size(record.size)} · {kind}"
                 ),
                 "url": f"/downloads/{job.id}?file={record.id}",

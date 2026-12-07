@@ -18,7 +18,9 @@ export interface Page<T> {
 
 export interface Job {
   id: number;
-  chat_id: string;
+  source_type: "telegram" | "gallery_dl";
+  source_url: string | null;
+  chat_id: string | null;
   chat_title: string | null;
   hashtag: string | null;
   media_type: string;

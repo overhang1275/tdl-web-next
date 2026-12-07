@@ -114,7 +114,7 @@ export default function JobDetailPage() {
     <>
       <PageHeader
         title={`Job #${data.id}`}
-        description={`${data.chat_title ?? data.chat_id} · ${data.output_subfolder}`}
+        description={`${data.chat_title ?? data.source_url ?? data.chat_id ?? "gallery-dl"} · ${data.output_subfolder}`}
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
             <Link

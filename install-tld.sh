@@ -259,6 +259,21 @@ except OSError:
 PY
 }
 
+bootstrap_python() {
+    local dry_run=$1 ID VERSION_ID
+    command -v python3 >/dev/null 2>&1 && return 0
+    [[ "$dry_run" != 1 ]] || die 'Python 3 is required to read installer configuration safely; install Python 3 and retry.'
+    [[ $(id -u) == 0 ]] || die 'Python 3 is missing; run the installer as root so it can install the prerequisite.'
+    # This is a trusted operating-system file, never installer input.
+    # shellcheck disable=SC1091
+    source /etc/os-release
+    case "$ID:$VERSION_ID" in debian:13*|ubuntu:24.*|ubuntu:26.*) ;; *) die 'Se requiere Debian 13 o Ubuntu 24.04/26.04.' ;; esac
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade python3
+    command -v python3 >/dev/null 2>&1 || die 'No se pudo instalar Python 3.'
+    APT_METADATA_UPDATED=1
+}
+
 extract_release() {
     python3 - "$1" "$2" <<'PY'
 import sys, tarfile
@@ -471,13 +486,13 @@ check_service_ports() {
     [[ ! -f "$SYSTEMD_DIR/$SERVICE_MIGRATE.service" ]] || owned_service "$SERVICE_MIGRATE" || die 'La unidad migrate pertenece a otra instalación.'
 }
 
-fetch() { curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 "$1" -o "$2"; }
+fetch() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 "$1" -o "$2"; }
 
 fetch_asset() {
     [[ "$1" =~ ^https://api\.github\.com/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/assets/[0-9]+$ ]] || die 'URL de asset GitHub inválida.'
     local -a auth=()
     [[ -z "${GH_TOKEN:-}" ]] || auth=(-H "Authorization: Bearer $GH_TOKEN")
-    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
         "${auth[@]}" -H 'Accept: application/octet-stream' "$1" -o "$2"
 }
 
@@ -538,7 +553,7 @@ resolve_source() {
         if [[ "$INSTALL_METHOD" != source ]]; then
             local -a auth=()
             [[ -z "${GH_TOKEN:-}" ]] || auth=(-H "Authorization: Bearer $GH_TOKEN")
-            status="$(curl --silent --show-error --location "${auth[@]}" -w '%{http_code}' -o "$metadata" "https://api.github.com/repos/$repo/releases/$tag_path")"
+            status="$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' "${auth[@]}" -w '%{http_code}' -o "$metadata" "https://api.github.com/repos/$repo/releases/$tag_path")"
             if [[ "$status" == 200 ]]; then
                 python3 - "$metadata" "$NODE_ARCH" > "$WORK/assets" <<'PY'
 import json, sys
@@ -875,7 +890,7 @@ activate_release() (
 run_installation() {
     preflight
     if [[ "$ACTION" != repair && "$ACTION" != configure ]]; then
-        apt-get update
+        [[ "${APT_METADATA_UPDATED:-0}" == 1 ]] || apt-get update
         local -a packages=(ca-certificates curl git rsync python3 python3-venv python3-pip build-essential wipe xz-utils openssl)
         [[ "$INSTALL_REDIS" != 1 ]] || packages+=(redis-server)
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade "${packages[@]}"
@@ -918,6 +933,8 @@ main() {
             *) die "Opción desconocida: $1" ;;
         esac
     done
+    [[ "${ACTION:-}" != cancel ]] || { printf 'Cancelado.\n'; return; }
+    bootstrap_python "$dry_run"
     discover_files
     local default_action=install
     local installed_root="${APP_ROOT:-$(env_read "$ENV_FILE" APP_ROOT)}"

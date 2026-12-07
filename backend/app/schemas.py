@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from ipaddress import ip_address
 from typing import Literal
+from urllib.parse import urlparse
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -18,6 +20,25 @@ class SettingsUpdate(BaseModel):
     download_idle_timeout_seconds: int = Field(ge=1, le=86400, strict=True)
     export_batch_size: int = Field(ge=1, le=100000, strict=True)
     confirm_move: bool = False
+
+
+class WebhookSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(default="", max_length=2048)
+    secret: str | None = Field(default=None, max_length=256)
+    clear_secret: bool = False
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("La URL del webhook debe usar http:// o https://")
+        return value
 
 
 class JobCreate(BaseModel):
@@ -63,6 +84,44 @@ class JobCreate(BaseModel):
         if self.date_from and self.date_to and self.date_from > self.date_to:
             raise ValueError("date_from must be before or equal to date_to")
         return self
+
+
+class GalleryDlCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=1, max_length=4096)
+    output_subfolder: str = Field(default="gallery-dl", min_length=1, max_length=128)
+
+    @field_validator("url")
+    @classmethod
+    def validate_public_url(cls, value: str) -> str:
+        value = value.strip()
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").rstrip(".").lower()
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("La URL contiene un puerto inválido") from exc
+        if parsed.scheme not in {"http", "https"} or not host or parsed.username or parsed.password:
+            raise ValueError("Usa una URL HTTP o HTTPS válida, sin usuario ni contraseña")
+        if port not in {None, 80, 443}:
+            raise ValueError("Solo se permiten los puertos web públicos 80 y 443")
+        if host == "localhost" or host.endswith(".localhost") or "." not in host:
+            raise ValueError("La URL debe apuntar a un sitio público")
+        try:
+            address = ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and not address.is_global:
+            raise ValueError("No se permiten direcciones IP privadas o locales")
+        return value
+
+    @field_validator("output_subfolder")
+    @classmethod
+    def validate_output_subfolder(cls, value: str) -> str:
+        from app.services.paths import sanitize_subfolder
+
+        return sanitize_subfolder(value)
 
 
 class UserRead(BaseModel):
@@ -186,7 +245,9 @@ class ManagedUserRead(LocalUserRead):
 
 class JobRead(BaseModel):
     id: int
-    chat_id: str
+    source_type: str = "telegram"
+    source_url: str | None = None
+    chat_id: str | None
     chat_title: str | None = None
     hashtag: str | None = None
     media_type: str

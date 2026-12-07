@@ -14,6 +14,7 @@ import {
 } from "@/components/states";
 import { Button, Card, Input } from "@/components/ui";
 import { RuntimeSettingsForm, type RuntimeSettingsData } from "@/components/runtime-settings";
+import { WebhookSettings } from "@/components/webhook-settings";
 import { apiFetch } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { queryKeys } from "@/lib/query-keys";
@@ -24,6 +25,7 @@ interface SettingsData extends RuntimeSettingsData {
   paths: Record<string, string>;
   limits: Record<string, number>;
   tdl: { binary: string; namespace: string };
+  webhook: { url: string; secret_set: boolean };
   authentik: { issuer: string; audience: string; admin_group: string };
   can_start_services: boolean;
 }
@@ -128,7 +130,7 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Configuración"
-        description="Estado, ajustes de descarga y sesión de Telegram."
+        description="Estado, ajustes, notificaciones y sesión de Telegram."
       />
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -175,6 +177,8 @@ export default function SettingsPage() {
       </div>
 
       <RuntimeSettingsForm data={data} />
+
+      <WebhookSettings data={data.webhook} />
 
       <Card className="mt-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">

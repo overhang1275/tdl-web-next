@@ -37,7 +37,7 @@ export default function LogsPage() {
                     href={`/downloads/${job.id}`}
                     className="font-medium hover:underline"
                   >
-                    #{job.id} · {job.chat_title ?? job.chat_id}
+                    #{job.id} · {job.chat_title ?? job.source_url ?? job.chat_id ?? "gallery-dl"}
                   </Link>
                   <p className="text-xs text-muted-foreground">
                     {formatDate(job.finished_at ?? job.created_at)} ·{" "}

@@ -62,6 +62,7 @@ export default function NewDownloadPage() {
   const [chatQuery, setChatQuery] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [templateName, setTemplateName] = useState("");
+  const [galleryUrl, setGalleryUrl] = useState("");
   const [deleteTemplateOpen, setDeleteTemplateOpen] = useState(false);
   const chats = useQuery({
     queryKey: queryKeys.chats({ per_page: 100 }),
@@ -153,6 +154,25 @@ export default function NewDownloadPage() {
     },
     onError: (error) => toast.error(error.message),
   });
+  const galleryDownload = useMutation({
+    mutationFn: () => apiFetch<Job>("/api/v1/jobs/gallery-dl", {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.getRandomValues(new Uint32Array(4)).join("-") },
+      body: JSON.stringify({ url: galleryUrl.trim() }),
+    }),
+    onSuccess: (job) => {
+      toast.success(`Descarga #${job.id} creada`);
+      router.push(`/downloads/${job.id}`);
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === "duplicate_job") {
+        const jobId = (error.detail as { job_id?: number } | undefined)?.job_id;
+        toast.error(`Ya hay una descarga activa${jobId ? ` (#${jobId})` : ""} con esa URL.`);
+        return;
+      }
+      toast.error(error instanceof Error ? error.message : "No se pudo crear la descarga.");
+    },
+  });
 
   async function onSubmit(values: FormValues) {
     const payload = {
@@ -198,6 +218,33 @@ export default function NewDownloadPage() {
           </Link>
         }
       />
+
+      <Card className="mb-4 p-5">
+        <h2 className="font-semibold">Sitio público (gallery-dl)</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Pega una URL pública compatible. Esta etapa no usa cookies, API keys ni cuentas privadas.
+        </p>
+        <form
+          className="mt-4 flex flex-col gap-3 sm:flex-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            galleryDownload.mutate();
+          }}
+        >
+          <Input
+            type="url"
+            value={galleryUrl}
+            onChange={(event) => setGalleryUrl(event.target.value)}
+            placeholder="https://sitio.example/galería"
+            aria-label="URL pública de la galería"
+            autoComplete="url"
+            required
+          />
+          <Button type="submit" disabled={galleryDownload.isPending} className="shrink-0">
+            {galleryDownload.isPending ? "Agregando…" : "Agregar descarga"}
+          </Button>
+        </form>
+      </Card>
 
       <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
         <div className="space-y-4">

@@ -17,10 +17,11 @@ from app.api.errors import ApiError
 from app.config import settings
 from app.database import get_db
 from app.models import DownloadFile, DownloadJob, JobStatus, RuntimeSettings
-from app.schemas import SettingsUpdate
+from app.schemas import SettingsUpdate, WebhookSettingsUpdate
 
 FIELDS = ("downloads_dir", "command_timeout_seconds", "download_batch_size",
-          "download_idle_timeout_seconds", "export_batch_size")
+          "download_idle_timeout_seconds", "export_batch_size",
+          "webhook_url", "webhook_secret")
 BUSY = {"queued", "moving", "failed"}
 # Private TDL namespace: ASCII "TDLSTORE", shared by every storage writer.
 _STORAGE_LOCK_KEY = 0x54444C53544F5245
@@ -155,7 +156,7 @@ def save_settings(db: Session, payload: SettingsUpdate) -> bool:
     _require_idle(db)
     source = settings.downloads_dir.resolve()
     target = validate_destination(payload.downloads_dir, source)
-    values = payload.model_dump(exclude={"confirm_move"})
+    values = {**current_values(), **payload.model_dump(exclude={"confirm_move"})}
     values["downloads_dir"] = str(target)
     if target != source and not payload.confirm_move:
         raise ApiError("confirmation_required", "Confirma el traslado de los archivos existentes.", 400)
@@ -172,6 +173,28 @@ def save_settings(db: Session, payload: SettingsUpdate) -> bool:
                                    "values": values, "committed": False})
     _enqueue(db, row)
     return True
+
+
+def save_webhook(db: Session, payload: WebhookSettingsUpdate) -> None:
+    _lock(db)
+    row = db.get(RuntimeSettings, 1)
+    if row and row.operation_status in {"queued", "moving"}:
+        raise ApiError("storage_moving", "Hay un traslado pendiente; espera a que termine.", 409)
+    values = current_values()
+    if row:
+        values.update(json.loads(row.values_json))
+    values["webhook_url"] = payload.url
+    if payload.clear_secret:
+        values["webhook_secret"] = ""
+    elif payload.secret and payload.secret.strip():
+        values["webhook_secret"] = payload.secret.strip()
+    if row is None:
+        row = RuntimeSettings(id=1, values_json=json.dumps(values))
+        db.add(row)
+    else:
+        row.values_json = json.dumps(values)
+    db.commit()
+    load_runtime(db)
 
 
 def retry_move(db: Session) -> None:

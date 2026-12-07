@@ -13,6 +13,7 @@ from app.database import get_db
 from app.models import DownloadFile, DownloadJob, JobStatus
 from app.schemas import (
     ConfirmRequest,
+    GalleryDlCreate,
     JobCreate,
     JobFileRead,
     JobRead,
@@ -27,12 +28,14 @@ from app.services.files import (
     job_download_root,
     job_file_entries,
 )
+from app.services.gallery_dl import GalleryDlUnsupportedUrl, ensure_supported_url
 from app.services.jobs import (
     DuplicateJobError,
     NoFailedFilesError,
     QueueUnavailableError,
     cancel_job,
     count_jobs_filtered,
+    create_gallery_dl_job,
     create_job,
     list_jobs_filtered,
     queue_position,
@@ -162,6 +165,30 @@ def create_job_endpoint(
         raise ApiError(
             "duplicate_job",
             "Ya existe un job activo con la misma configuración.",
+            409,
+            {"job_id": exc.job.id},
+        ) from exc
+    except QueueUnavailableError as exc:
+        raise ApiError("queue_unavailable", str(exc), 503) from exc
+    return job_read(db, job, queue_position(job))
+
+
+@router.post("/gallery-dl", response_model=JobRead, status_code=201)
+def create_gallery_dl_job_endpoint(
+    payload: GalleryDlCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+    _: UserRead = Depends(get_current_user),
+) -> JobRead:
+    try:
+        ensure_supported_url(payload.url)
+        job = create_gallery_dl_job(db, payload, idempotency_key=idempotency_key)
+    except GalleryDlUnsupportedUrl as exc:
+        raise ApiError("unsupported_gallery_url", str(exc), 422) from exc
+    except DuplicateJobError as exc:
+        raise ApiError(
+            "duplicate_job",
+            "Ya existe una descarga activa con esa URL y configuración.",
             409,
             {"job_id": exc.job.id},
         ) from exc

@@ -19,7 +19,11 @@ def files_for_job(db: Session, job: DownloadJob) -> list[DownloadFile]:
 
 def job_read(db: Session, job: DownloadJob, queue_position: int | None = None) -> JobRead:
     files = files_for_job(db, job)
-    downloaded = sum(item.size for item in files if item.status == "completed")
+    downloaded = (
+        job.download_observed_bytes
+        if job.source_type == "gallery_dl"
+        else sum(item.size for item in files if item.status == "completed")
+    )
     expected: int | None
     if files and all(item.expected_size is not None for item in files):
         expected = sum(int(item.expected_size or 0) for item in files)
@@ -37,6 +41,8 @@ def job_read(db: Session, job: DownloadJob, queue_position: int | None = None) -
         eta = max(1, round((expected - downloaded) / speed))
     return JobRead(
         id=job.id,
+        source_type=job.source_type,
+        source_url=job.source_url,
         chat_id=job.chat_id,
         chat_title=job.chat_title,
         hashtag=job.hashtag,

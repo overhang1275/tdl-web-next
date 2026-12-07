@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import SessionLocal
 from app.models import DownloadFile, DownloadJob, JobStage, JobStatus, MediaType
-from app.schemas import JobCreate
+from app.schemas import GalleryDlCreate, JobCreate
 from app.services.dedupe import key_for_payload
 from app.services.files import job_download_root
 from app.services.logs import append_deleted_job_log, append_job_log
@@ -128,6 +128,62 @@ def create_job(
     return job
 
 
+def create_gallery_dl_job(
+    db: Session,
+    payload: GalleryDlCreate,
+    enqueue: bool = True,
+    idempotency_key: str | None = None,
+) -> DownloadJob:
+    require_storage_available(db)
+    queue = ensure_queue_available() if enqueue else None
+    dedupe_key = key_for_payload(payload, idempotency_key) if enqueue else None
+    existing = db.scalar(select(DownloadJob).where(
+        DownloadJob.dedupe_key == dedupe_key,
+        DownloadJob.status.in_(ACTIVE_STATUSES),
+    )) if dedupe_key else None
+    if existing is not None:
+        raise DuplicateJobError(existing)
+
+    host = payload.url.split("/", 3)[2]
+    job = DownloadJob(
+        source_type="gallery_dl",
+        source_url=payload.url,
+        chat_id=None,
+        chat_title=host[:255],
+        skip_same=True,
+        refresh_export=False,
+        export_only=False,
+        output_subfolder=payload.output_subfolder,
+        dedupe_key=dedupe_key,
+    )
+    db.add(job)
+    try:
+        db.flush()
+        download_dir = safe_child(settings.downloads_dir, "gallery-dl", job.output_subfolder, f"job-{job.id}")
+        job.download_path = str(download_dir)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        existing = db.scalar(select(DownloadJob).where(
+            DownloadJob.dedupe_key == dedupe_key,
+            DownloadJob.status.in_(ACTIVE_STATUSES),
+        )) if dedupe_key else None
+        if existing is not None:
+            raise DuplicateJobError(existing) from exc
+        raise
+    db.refresh(job)
+    if enqueue:
+        try:
+            enqueue_job(db, job, queue=queue)
+        except RedisError as exc:
+            job.stage = JobStage.failed
+            job.status = JobStatus.failed
+            job.error_message = f"Could not enqueue job in Redis: {exc}"
+            db.commit()
+            raise QueueUnavailableError(job.error_message) from exc
+    return job
+
+
 def enqueue_job(db: Session, job: DownloadJob, delay: int = 0, queue=None) -> bool:
     queue = queue or ensure_queue_available()
     token = uuid4().hex
@@ -202,6 +258,25 @@ def retry_job(db: Session, job: DownloadJob, mode: str = "pending") -> DownloadJ
     if mode not in {"pending", "failed"}:
         raise ValueError("mode must be pending or failed")
     if job.status in ACTIVE_STATUSES:
+        return job
+    if job.source_type == "gallery_dl":
+        if mode == "failed":
+            raise NoFailedFilesError("gallery-dl no registra archivos individuales para reintentar.")
+        queue = ensure_queue_available()
+        claimed = db.execute(update(DownloadJob).where(
+            DownloadJob.id == job.id,
+            DownloadJob.status.in_((JobStatus.failed, JobStatus.cancelled)),
+        ).values(status=JobStatus.pending))
+        db.refresh(job)
+        if not claimed.rowcount:
+            return job
+        job.cancel_requested = False
+        job.error_message = None
+        job.finished_at = None
+        job.stage = JobStage.downloading
+        job.status = JobStatus.pending
+        db.commit()
+        enqueue_job(db, job, queue=queue)
         return job
     if mode == "failed":
         failed = db.scalar(
@@ -363,6 +438,7 @@ def _job_filters(statuses, chat_id, q):
                 DownloadJob.chat_title.ilike(like),
                 DownloadJob.hashtag.ilike(like),
                 DownloadJob.search_text.ilike(like),
+                DownloadJob.source_url.ilike(like),
                 DownloadJob.output_subfolder.ilike(like),
             )
         )

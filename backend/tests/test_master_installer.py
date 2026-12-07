@@ -40,6 +40,23 @@ def test_master_dry_run_is_noninteractive_and_tunnel_is_only_reference(tmp_path)
     assert not (tmp_path / 'etc').exists()
 
 
+def test_dry_run_without_python_fails_before_reading_configuration(tmp_path):
+    tool_dir = tmp_path / 'bin'
+    tool_dir.mkdir()
+    os.symlink('/usr/bin/dirname', tool_dir / 'dirname')
+    result = subprocess.run(
+        ['/bin/bash', '-c', 'source "$MASTER"; main --dry-run'],
+        env={**os.environ, 'MASTER': str(MASTER), 'PATH': str(tool_dir),
+             'CONFIG_DIR': str(tmp_path / 'etc')},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert 'Python 3 is required' in result.stderr
+    assert not (tmp_path / 'etc').exists()
+
+
 def test_saved_defaults_are_read_as_data_not_shell(tmp_path):
     config = tmp_path / 'install.conf'
     marker = tmp_path / 'executed'
@@ -706,6 +723,20 @@ def test_checksum_rejects_corrupted_binary(tmp_path):
     assert 'Checksum' in result.stderr
 
 
+def test_binary_downloads_only_follow_https_redirects(tmp_path):
+    log = tmp_path / 'curl-args'
+    result = shell('''
+curl() { printf '%s\\n' "$*" >> "$CURL_LOG"; }
+WORK="$APP_ROOT/work"; mkdir -p "$WORK"
+fetch https://example.test/archive.tar.gz "$WORK/archive"
+fetch_asset https://api.github.com/repos/owner/repo/releases/assets/1 "$WORK/asset"
+''', tmp_path, CURL_LOG=log)
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text().splitlines()
+    assert len(calls) == 2
+    assert all("--proto-redir =https" in call for call in calls)
+
+
 def test_master_refuses_overlapping_data_and_code(tmp_path):
     config = tmp_path / 'etc'
     config.mkdir()
@@ -741,6 +772,7 @@ curl() {
         [[ "$previous" != -o ]] || out="$value"
         previous="$value"
     done
+    [[ "$*" == *'--proto =https'* && "$*" == *'--proto-redir =https'* ]] || return 24
     if [[ "$*" == *'/releases/tags/v1'* ]]; then
         cat > "$out" <<'JSON'
 {"tag_name":"v1","assets":[{"name":"tld-web-linux-x64.tar.gz","url":"https://api.github.com/repos/owner/repo/releases/assets/1","browser_download_url":"https://github.com/private/asset"},{"name":"SHA256SUMS","url":"https://api.github.com/repos/owner/repo/releases/assets/2","browser_download_url":"https://github.com/private/checksum"}]}

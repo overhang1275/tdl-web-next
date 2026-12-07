@@ -7,12 +7,11 @@ the interface and acts as a BFF; FastAPI exposes `/api/v1` and holds the applica
 Redis/RQ runs the jobs. PostgreSQL stores jobs, files, templates, users, sessions and
 settings, while the Telegram session, exports, logs and downloads live on the filesystem.
 
-The migration from the Jinja/HTMX UI is implemented: a Next.js 16 frontend, a FastAPI API,
-local username/password authentication with optional Authentik single sign-on, an RQ worker
-and two independent deployment paths (native LXC and Docker Compose). Local login and the
-optional Authentik flow have been verified in the local Docker environment. A real LXC
-installation, the public tunnel and downloads against real Telegram are still pending
-validation.
+The app has replaced the Jinja/HTMX UI with a Next.js 16 frontend, a FastAPI API,
+local username/password authentication, optional Authentik single sign-on, an RQ worker
+and two deployment paths (native LXC and Docker Compose). Local login and the optional
+Authentik flow were verified in the local Docker environment. The LXC installation and
+public tunnel are running; downloads against real Telegram are still pending validation.
 
 ## Architecture
 
@@ -60,6 +59,7 @@ flowchart LR
 - Per-job events and logs, global search, overview and activity log.
 - Editable settings: downloads folder, timeouts and batch sizes. If the folder changes, files
   are moved with SHA-256 verification and a transactional route update.
+- Optional webhook on job completion or failure, with HMAC-SHA256 signing.
 - Light/dark theme, responsive navigation, visible focus and loading, empty, error and
   reconnection states.
 
@@ -266,6 +266,11 @@ transfer: the worker copies and verifies with SHA-256, updates file paths and th
 source. If it fails, it shows the error and allows a retry; downloads remain blocked until it
 is resolved. The destination must be empty, have room for a full copy and be writable.
 
+You can also configure a webhook that receives a JSON POST when a job completes or fails; the
+HMAC secret is optional. Delivery is best-effort, with a 5-second timeout and no retries. The
+body contains `event`, `job` and `sent_at`; with a secret, `X-TDL-Signature` signs
+`<X-TDL-Timestamp>.<body>` with SHA-256.
+
 In Docker, use a subdirectory of `DATA_DIR`. For another volume, mount it at the same path in
 the API and worker and declare its root in `DOWNLOADS_ALLOWED_ROOTS` (colon-separated). The web
 app does not create host mounts. On LXC, use a dedicated folder writable by the service user.
@@ -286,7 +291,7 @@ lists use `{"items", "page", "per_page", "total", "page_count"}`.
 | Jobs | `GET/POST /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, `/retry` |
 | Files and logs | `GET /jobs/{id}/files`, `/files/{file_id}/content`, `/logs`, `/events` |
 | Queries | `GET /search`, `GET /dashboard`, `GET /settings` |
-| Settings | `PUT /settings`, `POST /settings/retry` |
+| Settings | `PUT /settings`, `POST /settings/retry`, `PUT /settings/webhook`, `POST /settings/webhook/test` |
 | Administration | `POST /admin/reset` |
 
 Login, callback, session and logout live in Next.js/Auth.js (`/api/auth/*`). FastAPI issues
@@ -350,8 +355,8 @@ the build, 18 Vitest tests and 10 Playwright tests green.
 - One administrator, one API process and one RQ worker with concurrency 1. There is no
   multi-user support, roles or quotas.
 - Polling replaces WebSocket/SSE for simplicity.
-- Only the five runtime settings are editable; `.env` and sensitive configuration cannot be
-  changed from the web app.
+- Download/performance settings and the optional webhook are editable; the rest of `.env`
+  cannot be changed from the web app.
 - Full WCAG conformance has not been certified, and Safari, Firefox and screen readers have
   not been tested in every combination.
 - Installer backups do not include downloads; an external backup is required.

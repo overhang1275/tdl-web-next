@@ -115,7 +115,7 @@ export function JobTable({ jobs }: { jobs: Job[] }) {
               <tr key={job.id} className="border-b border-border/70 last:border-0">
                 <td className="py-3 pr-3 mono text-xs text-muted-foreground">#{job.id}</td>
                 <td className="max-w-56 truncate py-3 pr-3 font-medium">
-                  {job.chat_title ?? job.chat_id}
+                  {job.chat_title ?? job.source_url ?? job.chat_id ?? "gallery-dl"}
                 </td>
                 <td className="py-3 pr-3">
                   <StatusBadge status={job.status} />
@@ -165,7 +165,7 @@ export function JobCard({ job }: { job: Job }) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="mono text-[11px] text-muted-foreground">#{job.id}</p>
-          <p className="truncate font-medium">{job.chat_title ?? job.chat_id}</p>
+          <p className="truncate font-medium">{job.chat_title ?? job.source_url ?? job.chat_id ?? "gallery-dl"}</p>
         </div>
         <StatusBadge status={job.status} />
       </div>
