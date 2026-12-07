@@ -69,6 +69,40 @@ def test_saved_defaults_are_read_as_data_not_shell(tmp_path):
     assert not marker.exists()
 
 
+def test_update_reuses_installed_configuration_without_prompts(tmp_path):
+    env = tmp_path / 'tld-web.env'
+    prompt_log = tmp_path / 'prompts'
+    app_root = tmp_path / 'installed-app'
+    env.write_text('\n'.join([
+        f'APP_ROOT={app_root}', 'APP_HOST=0.0.0.0', 'APP_ALLOWED_SUBNET=192.168.100.0/24',
+        'APP_PORT=8181', 'API_PORT=8100', 'APP_USER=tld-web', 'CREATE_USER=1',
+        'INSTALL_REDIS=0', 'REDIS_URL=redis://10.0.0.5:6379/2', 'APP_REF=latest',
+        'INSTALL_METHOD=source', 'SOURCE_REPO=https://github.com/example/tdl-web.git',
+        'PUBLIC_URL=https://tld.example.test', 'AUTH_URL=https://tld.example.test',
+        'SAVE_DEFAULTS=0', 'SERVICE_WEB=web-unit', 'SERVICE_API=api-unit',
+        'SERVICE_WORKER=worker-unit', 'SERVICE_NETWORK=network-unit',
+    ]) + '\n')
+    env.chmod(0o600)
+    result = shell('''
+ACTION=update
+unset APP_ROOT APP_PORT APP_HOST APP_ALLOWED_SUBNET API_PORT APP_USER CREATE_USER
+unset INSTALL_REDIS REDIS_URL APP_REF INSTALL_METHOD SOURCE_REPO PUBLIC_URL AUTH_URL
+unset SAVE_DEFAULTS SERVICE_WEB SERVICE_API SERVICE_WORKER SERVICE_NETWORK
+can_prompt() { return 0; }
+read() { printf 'prompt\\n' >> "$PROMPT_LOG"; return 1; }
+collect_options
+options_json >/dev/null
+[[ "$PROMPT_ADMIN_PASSWORD" == false ]]
+print_summary
+''', tmp_path, ENV_FILE=env, PROMPT_LOG=prompt_log)
+    assert result.returncode == 0, result.stderr
+    assert 'APP_ROOT=' + str(app_root) in result.stdout
+    assert 'APP_HOST=0.0.0.0' in result.stdout
+    assert 'APP_PORT=8181' in result.stdout
+    assert 'AUTH_URL=https://tld.example.test' in result.stdout
+    assert not prompt_log.exists()
+
+
 @pytest.mark.parametrize('kind', ['service_owned', 'writable', 'symlink', 'fifo'])
 def test_early_root_env_reads_reject_untrusted_input_before_paths(tmp_path, kind):
     env = tmp_path / 'input.env'

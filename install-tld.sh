@@ -77,6 +77,7 @@ can_prompt() { [[ -t "${INPUT_FD:-0}" && "${ASSUME_YES:-0}" != 1 ]]; }
 
 prompt_default() {
     local label=$1 default=$2 value=''
+    [[ "${ACTION:-}" != update ]] || { printf '%s' "$default"; return; }
     if can_prompt; then
         read -r -u "${INPUT_FD:-0}" -p "$label [$default]: " value || true
     fi
@@ -134,7 +135,7 @@ collect_options() {
     API_PORT="${API_PORT:-8000}"
     INSTALL_REDIS="$(yes_no "$(prompt_default '¿Instalar Redis localmente? S/n' "$(pick_value INSTALL_REDIS S)")")"
     REDIS_URL="$(pick_value REDIS_URL redis://127.0.0.1:6379/0)"
-    if [[ "$INSTALL_REDIS" == 0 ]] && can_prompt; then
+    if [[ "$INSTALL_REDIS" == 0 && "${ACTION:-}" != update ]] && can_prompt; then
         local redis_input=''
         read -r -s -u "${INPUT_FD:-0}" -p 'URL de Redis externo (Enter conserva el valor actual): ' redis_input || true
         printf '\n' >&2
@@ -209,7 +210,7 @@ options_json() {
     if [[ "${FRESH:-0}" == 1 && -z "${FRESH_INSTALLATION_ID:-}" ]]; then FRESH_INSTALLATION_ID="$(python3 -c 'from uuid import uuid4; print(uuid4())')"; fi
     export FRESH="${FRESH:-0}" FRESH_INSTALLATION_ID="${FRESH_INSTALLATION_ID:-}"
     export PROMPT_ADMIN_PASSWORD=false
-    if can_prompt; then PROMPT_ADMIN_PASSWORD=true; fi
+    if can_prompt && [[ "${ACTION:-}" != update ]]; then PROMPT_ADMIN_PASSWORD=true; fi
     if id "$APP_USER" >/dev/null 2>&1; then APP_UID="$(id -u "$APP_USER")"; APP_GID="$(id -g "$APP_USER")"; fi
     export APP_UID="${APP_UID:-10001}" APP_GID="${APP_GID:-10001}"
     python3 -c 'import json,os; names="APP_ROOT APP_HOST APP_ALLOWED_SUBNET APP_PORT API_PORT APP_USER APP_UID APP_GID INSTALL_REDIS PUBLIC_URL AUTH_URL REDIS_URL CONFIG_DIR BACKUPS_DIR SERVICE_WEB SERVICE_API SERVICE_WORKER SERVICE_NETWORK NODE_BINARY RESOLVED_VERSION RESOLVED_METHOD ADMIN_USERNAME".split(); result={k:os.environ.get(k, "") for k in names}; result.update({k:os.environ[k] for k in "TDL_BINARY DATABASE_URL AUTHENTIK_ENABLED ADMIN_PASSWORD_FILE FRESH FRESH_INSTALLATION_ID".split() if os.environ.get(k)}); result["PROMPT_ADMIN_PASSWORD"]=os.environ["PROMPT_ADMIN_PASSWORD"]=="true"; print(json.dumps(result))'
