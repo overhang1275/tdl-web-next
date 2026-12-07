@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from redis.exceptions import RedisError
 from rq.job import Job
+from rq.job import JobStatus as RQJobStatus
 from sqlalchemy import select
 
 from app.database import SessionLocal
@@ -88,11 +89,19 @@ def reconcile_deletions() -> None:
             db.refresh(job)
             if job.deletion_rq_job_id:
                 try:
-                    Job.fetch(job.deletion_rq_job_id, connection=get_queue().connection)
-                    continue
+                    rq_job = Job.fetch(job.deletion_rq_job_id, connection=get_queue().connection)
+                    if rq_job.get_status(refresh=True) in {
+                        RQJobStatus.QUEUED,
+                        RQJobStatus.STARTED,
+                        RQJobStatus.SCHEDULED,
+                        RQJobStatus.DEFERRED,
+                    }:
+                        continue
                 except Exception:
-                    job.deletion_rq_job_id = None
-                    db.commit()
+                    pass
+                # A terminal or missing RQ entry cannot complete this pending deletion.
+                job.deletion_rq_job_id = None
+                db.commit()
             try:
                 enqueue_delete(db, job)
             except QueueUnavailableError:
